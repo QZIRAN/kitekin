@@ -3,6 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <title>Kitekin • A duet in the clouds</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23ff7955' stroke='%23211938' stroke-width='3' d='M3 20 24 3 45 20 24 45Z'/%3E%3Cpath fill='%23ffdc72' d='M24 5 24 42 43 20Z'/%3E%3Cpath stroke='%23211938' stroke-width='5' stroke-linecap='round' d='M17 20v1m14-1v1'/%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{color-scheme:dark;--ink:#161737;--milk:#fff2cf;--gold:#ffda76;--mint:#7ce4da;--red:#ff8562}
@@ -20,6 +21,7 @@ button.sun:hover{background:#ffe8a0}
 button.svg{width:2.8em;height:2.8em;padding:0;background:#191a40b3;box-shadow:none}
 svg{height:1.3em;width:1.3em;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
 [hidden]{display:none!important}
+.reader{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .center{position:absolute;left:50%;transform:translateX(-50%);text-align:center}
 .row{display:flex;gap:.75em;align-items:center;justify-content:center}
 #tools,#home{position:absolute;top:max(12px,3.1vh);z-index:3}
@@ -72,7 +74,7 @@ input{background:#10112c;width:100%;border:1px solid #ffffff50;text-align:center
 @media(prefers-reduced-motion:reduce){button{transition:none}}
 </style>
 <main>
-<canvas id="sky" aria-label="Two paper kites linked by a string. Use the arrow buttons to change its shape."></canvas>
+<canvas id="sky" aria-hidden="true"></canvas>
 <div id="hero" class="center"><h1>Kite<i>kin</i></h1><div class="small">A duet in the clouds</div></div>
 <div id="launch" class="row center">
 <button class="sun" id="solo"><svg viewBox="0 0 24 24"><path d="M6 4L20 12L6 20Z" fill="currentColor"/></svg>Play solo</button>
@@ -82,10 +84,12 @@ input{background:#10112c;width:100%;border:1px solid #ffffff50;text-align:center
 <div id="tools" class="row"><button class="svg" id="audio" aria-label="Sound" title="Sound (M)"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3ZM16 9Q19 12 16 15M19 5Q25 12 19 19"/><path id="slash" d="M3 2L21 22" stroke="#ff8364" stroke-width="3" hidden/></svg></button><button id="help" class="svg" aria-label="How to play and settings" title="How to play and settings">?</button></div>
 <div id="game" hidden>
 <div id="hud" class="center"><div class="small" id="act"></div><div id="track"></div></div>
-<div class="center" id="guide" aria-live="polite"></div>
+<div class="center" id="guide"></div>
 <div id="controls" class="row">
-<div class="row" id="west"></div><button id="pluck">Pluck</button><div class="row" id="east"></div></div>
-<div id="note" class="center" role="status"></div>
+<div class="row" id="west"></div><button id="pluck" aria-describedby="reading">Pluck</button><div class="row" id="east"></div></div>
+<div id="note" class="center"></div>
+<div class="reader" id="reading" role="status" aria-atomic="true"></div>
+<div class="reader" id="partnerCue" role="status" aria-atomic="true"></div>
 </div>
 </main>
 <dialog id="box" aria-labelledby="head"></dialog>
@@ -336,15 +340,31 @@ const levels=[
  [[.25,1],[.75,3],[.75,2,1],2],
  [[.25,.5],[.75,2],[.25,2,1],[.75,1,1],1]
 ].map(a=>({pin:a.find(Number.isInteger),dots:a.filter(Array.isArray)}))
+function heightAt(s,f){
+ let pin=levels[s.n].pin
+ return pin==null?s.a+(s.b-s.a)*f:f<.5?s.a+2*f*(pin-s.a):s.b+2*(1-f)*(pin-s.b)
+}
 function match(s){
  let lv=levels[s.n],hits=lv.dots.map(([f,y,bad])=>{
-  let v=lv.pin==null?s.a+(s.b-s.a)*f:f<.5?s.a+2*f*(lv.pin-s.a):s.b+2*(1-f)*(lv.pin-s.b)
+  let v=heightAt(s,f)
   let d=Math.min(Math.abs(v-y),s.n>=10?Math.abs(4-v-y):9)
   return d<(bad?.4:.125)
  })
  let clear=lv.dots.every((d,i)=>!d[2]||!hits[i])
  let count=lv.dots.filter((d,i)=>!d[2]&&hits[i]).length,total=lv.dots.filter(d=>!d[2]).length
  return {ok:clear&&count===total,hits,count,total,clear}
+}
+function describe(s,m,guide){
+ let lv=levels[s.n],parts=['Chord '+(s.n+1)+'. '+(role<0?'Both kites':role?'You steer right':'You steer left')+'. Left row '+(s.a+1)+', right row '+(s.b+1)+'.']
+ if(lv.pin!=null)parts.push('Center pin at row '+(lv.pin+1)+'.')
+ for(let j=0;j<lv.dots.length;j++){
+  let [f,y,bad]=lv.dots[j],position=f<.5?'Left':f>.5?'Right':'Center'
+  if(bad){if(m.hits[j])parts.push(position+' spike touched.');continue}
+  let v=heightAt(s,f),offset=z=>z===y?'on target':z<y?'too high':'too low'
+  parts.push(position+' star at row '+(1+y)+'. String '+offset(v)+(s.n>=10?', echo '+offset(4-v):'')+'.')
+ }
+ parts.push(m.ok?'Ready. '+guide:'Adjust the kites.')
+ return parts.join(' ')
 }
 const fresh=()=>({a:2,b:2,n:0,armed:-1,steps:0,perfect:0,done:false,base:2,song:[]})
 let state=null,role=-1,calm=matchMedia('(prefers-reduced-motion:reduce)').matches,sound=true,ac,locked=false,box=$('box'),cue=null,recital=null
@@ -410,6 +430,7 @@ function help(){
 }
 $('help').onclick=help
 function leave(){
+ if(joined)send({land:true})
  stopSong();shut();box.close();role=-1;state=null;locked=false;sparks=[];cue=null
  $('home').hidden=$('game').hidden=true;$('launch').hidden=$('hero').hidden=false
 }
@@ -434,7 +455,9 @@ function begin(r,s=fresh()){
    b.onclick=()=>move(i,d);el.append(b)
   }
  }
+ $('partnerCue').textContent=''
  apply(s);tone(2);tone(6,.14)
+ if(!s.done)$('pluck').focus({preventScroll:true})
 }
 $('solo').onclick=()=>{initAudio();begin(-1)}
 function minimum(n,a,b){
@@ -446,7 +469,7 @@ function apply(s){
  let old=state;state=s
  let m=match(s),n=s.n
  if(old&&(old.n!==n||s.done&&!old.done)){
-  cue=null
+  cue=null;$('partnerCue').textContent=''
   chord(old.n)
   for(let [f,y,bad] of levels[old.n].dots)if(!bad)burst(x0+(x1-x0)*f,topY+y*step,gold)
  }else if(old){
@@ -466,7 +489,8 @@ function apply(s){
  if(role!==-1&&n===0&&!m.ok)guide='Move your kite · tap their rail to ping'
  if($('guide').textContent!==guide)$('guide').textContent=guide
  $('note').textContent=label+'    ·    '+(!m.clear?'Spike!':m.count+' / '+m.total+' ★')
- cv.setAttribute('aria-label','Left row '+(s.a+1)+', right row '+(s.b+1)+'. '+$('note').textContent)
+ let reading=describe(s,m,guide)
+ if($('reading').textContent!==reading)$('reading').textContent=reading
 }
 function finish(){
  let msg='<p>You played all <b>15 chords</b> in the sky.</p><p><b>'+state.perfect+' / 15</b> in the fewest moves.</p>'
@@ -512,6 +536,7 @@ let dragging=new Map()
 function ping(row){
  if(role<0||!state||locked||state.done)return
  cue={row,i:1-role,until:performance.now()+3000}
+ $('partnerCue').textContent='Suggested row '+(row+1)+' to partner.'
  send({row,n:state.n});tone(8,0,.31,.035)
 }
 function drag(e){
@@ -534,10 +559,14 @@ addEventListener('keydown',e=>{
  let key=e.key.toLowerCase()
  if(key==='m'){toggle();return}
  if(!state||locked||state.done)return
+ if(key===' '&&e.target instanceof HTMLButtonElement&&e.target!==$('pluck')&&e.target.matches(':focus-visible'))return
  if(['w','s','arrowup','arrowdown',' '].includes(key)){
   e.preventDefault()
   if(key===' '){if(!e.repeat)pluck()}
-  else move(role===-1?+(key.length>1):role,key==='w'||key==='arrowup'?-1:1)
+  else {
+   if(e.target!==$('pluck'))$('pluck').focus({preventScroll:true})
+   move(role===-1?+(key.length>1):role,key==='w'||key==='arrowup'?-1:1)
+  }
  }
 })
 resize();requestAnimationFrame(render)
@@ -565,12 +594,20 @@ function lobby(msg=''){
  $('status').textContent=msg
 }
 $('duo').onclick=()=>{initAudio();lobby()}
-function lost(){
+function offlineFlight(){
+ shut();room='';guestID=''
+ begin(-1,{...state,armed:-1})
+}
+function lost(departed=false){
  stopSong()
  let active=joined||!!state
  shut();locked=true
  if(!active){lobby('Room unavailable. Check your connection and code, or try again.');return}
- dialog('Wind dropped','<p>The flight is paused. Both players can reconnect using this room. The host keeps the score as long as this page stays open.</p>',[['Land',leave],['Reconnect',()=>connect(hosting,room),true]])
+ if(state.done){offlineFlight();return}
+ const choices=[['Land',leave],['Continue solo',offlineFlight,departed]]
+ if(!departed)choices.push(['Reconnect',()=>connect(hosting,room),true])
+ const info=departed?'Your partner landed.':'The duet is paused. To reconnect, keep both tabs open. The host reconnects first, then the guest.'
+ dialog(departed?'Partner landed':'Wind dropped','<p>'+info+'</p><p>Continue solo from chord <b>'+(state.n+1)+'</b> with your song intact. This ends the room.</p>',choices)
 }
 function connect(host,id){
  initAudio();shut();hosting=host;room=id;locked=true
@@ -587,7 +624,8 @@ function connect(host,id){
    if(p!==peer)return
    if(host){
     clearTimeout(timer)
-    dialog('Room ready','<p>Send this code privately to your friend. They choose <b>Fly together → Join</b>.</p><b id="code"></b><p class="fine" id="status" role="status">Waiting for your friend…</p>',[['Cancel',()=>state?lost():lobby()],['Copy code',async()=>{
+    let instructions=state?'Ask your original guest to choose <b>Reconnect</b> on their paused screen. Keep both tabs open.':'Send this code privately to your friend. They choose <b>Fly together → Join</b>.'
+    dialog('Room ready','<p>'+instructions+'</p><b id="code"></b><p class="fine" id="status" role="status">Waiting for your friend…</p>',[['Cancel',()=>state?lost():lobby()],['Copy code',async()=>{
      try{await navigator.clipboard.writeText(id);if($('status'))$('status').textContent='Copied · waiting for your friend…'}
      catch{if($('code')){getSelection().selectAllChildren($('code'));$('status').textContent='Select the code and copy it manually.'}}
     },true]])
@@ -620,11 +658,12 @@ function attach(ch){
  ch.on('data',data=>{
   if(wire!==ch||!data||typeof data!=='object')return
   seen=Date.now()
+  if(joined&&data.land===true){lost(true);return}
   if(joined&&state&&data.n===state.n&&Number.isInteger(data.row)&&data.row>=0&&data.row<5&&!state.done){
    let now=performance.now()
    if(!cue||now>cue.until-2850)tone(9,0,.32,.045)
    cue={i:role,row:data.row,until:now+3000}
-   cv.setAttribute('aria-label','Partner suggests row '+(data.row+1));return
+   $('partnerCue').textContent='Partner suggests row '+(data.row+1);return
   }
   if(hosting){if(joined)take(1,(data.d===1||data.d===-1)?clamp(state.b+data.d,0,4):data.v,data.n)}
   else if(valid(data.s)){
